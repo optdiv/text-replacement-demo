@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text replacement demo</title>
+
+<style>
+  body {
+    max-width: 650px;
+    margin: 3rem auto;
+    padding: 0 1rem;
+    font: 16px system-ui, sans-serif;
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .editor {
+    box-sizing: border-box;
+    min-height: 90px;
+    margin: 0.5rem 0 1.5rem;
+    padding: 0.75rem;
+    border: 1px solid #888;
+    border-radius: 4px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .editor:focus {
+    outline: 2px solid #4677d5;
+    outline-offset: 1px;
+  }
+
+  .editor sub,
+  .editor sup {
+    font-size: 0.75em;
+    line-height: 0;
+  }
+</style>
+
+<h1>Text replacement demo</h1>
+<p>
+  Try <code>:alpha:_(m)^(n+1)</code>, <code>H_(2)O</code>, <code>x^(2)_(n)+x_(n)+1</code> or <code>a_(max)</code>.
+  Replacements happen when you type the closing colon or parenthesis. <br><strong>Note:</strong> you will need to manually type it for script to execute
+</p>
+
+<label class="toggle">
+  <input id="replacement-toggle" type="checkbox" checked>
+  Enable replacements
+</label>
+
+<label for="note">Below can be a `Note` or `Text on page`</label>
+<div id="note" class="editor" contenteditable="true" role="textbox"
+     aria-label="Note" aria-multiline="true"></div>
+<script>
+  const symbols = {
+    // Greek lowercase
+    alpha: "α", beta: "β", gamma: "γ", delta: "δ",
+    epsilon: "ε", zeta: "ζ", eta: "η", theta: "θ",
+    iota: "ι", kappa: "κ", lambda: "λ", mu: "μ",
+    nu: "ν", xi: "ξ", omicron: "ο", pi: "π",
+    rho: "ρ", sigma: "σ", tau: "τ", upsilon: "υ",
+    phi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+
+    // Greek uppercase
+    Alpha: "Α", Beta: "Β", Gamma: "Γ", Delta: "Δ",
+    Epsilon: "Ε", Zeta: "Ζ", Eta: "Η", Theta: "Θ",
+    Iota: "Ι", Kappa: "Κ", Lambda: "Λ", Mu: "Μ",
+    Nu: "Ν", Xi: "Ξ", Omicron: "Ο", Pi: "Π",
+    Rho: "Ρ", Sigma: "Σ", Tau: "Τ", Upsilon: "Υ",
+    Phi: "Φ", Chi: "Χ", Psi: "Ψ", Omega: "Ω",
+
+    // Greek variants
+    varepsilon: "ϵ", vartheta: "ϑ", varpi: "ϖ",
+    varrho: "ϱ", varsigma: "ς", varphi: "ϕ",
+    digamma: "ϝ", Digamma: "Ϝ",
+
+    // Common mathematical symbols
+    infinity: "∞", infty: "∞",
+    partial: "∂", nabla: "∇",
+    sum: "∑", prod: "∏", coprod: "∐",
+    integral: "∫", oint: "∮",
+    sqrt: "√", cubert: "∛", fourthroot: "∜",
+    proportional: "∝", therefore: "∴",
+    because: "∵", qed: "∎",
+    angle: "∠", measuredangle: "∡",
+    degree: "°", prime: "′", dprime: "″",
+
+    // Arithmetic
+    pm: "±", mp: "∓",
+    plusminus: "±", minusplus: "∓",
+    times: "×", divide: "÷",
+    dot: "⋅", cdot: "·",
+    ast: "∗", circ: "∘",
+    bullet: "•", star: "★",
+    fraction: "⁄",
+
+    // Comparisons
+    neq: "≠", ne: "≠",
+    le: "≤", leq: "≤",
+    ge: "≥", geq: "≥",
+    approx: "≈", asymp: "≍",
+    equiv: "≡", cong: "≅",
+    sim: "∼", simeq: "≃",
+    ll: "≪", gg: "≫",
+    muchless: "≪", muchgreater: "≫",
+
+    // Set theory
+    in: "∈", notin: "∉",
+    ni: "∋", subset: "⊂",
+    supset: "⊃", subseteq: "⊆",
+    supseteq: "⊇", nsubset: "⊄",
+    union: "∪", intersect: "∩",
+    emptyset: "∅", varnothing: "∅",
+    forall: "∀", exists: "∃",
+    nexists: "∄", complement: "∁",
+
+    // Logic
+    land: "∧", lor: "∨",
+    lnot: "¬", implies: "⇒",
+    iff: "⇔", therefore2: "∴",
+
+    // Arrows
+    leftarrow: "←", gets: "←",
+    rightarrow: "→", to: "→",
+    leftrightarrow: "↔",
+    uparrow: "↑", downarrow: "↓",
+    updownarrow: "↕",
+    Leftarrow: "⇐", Rightarrow: "⇒",
+    Leftrightarrow: "⇔",
+    Uparrow: "⇑", Downarrow: "⇓",
+    mapsto: "↦",
+    longrightarrow: "⟶",
+    longleftarrow: "⟵",
+    longleftrightarrow: "⟷",
+    hookrightarrow: "↪",
+    hookleftarrow: "↩",
+
+    // Other useful symbols
+    copyright: "©", registered: "®",
+    trademark: "™",
+    euro: "€", pound: "£",
+    yen: "¥", cent: "¢",
+    section: "§", paragraph: "¶",
+    ellipsis: "…", middot: "·",
+    emdash: "—", endash: "–",
+    check: "✓", cross: "✗",
+    heart: "♥", spade: "♠",
+    club: "♣", diamond: "♦",
+    smile: "☺", smiling: "☺",
+    frown: "☹",
+    phone: "☎",
+    sun: "☀", cloud: "☁",
+    music: "♫",
+    warning: "⚠",
+    recycle: "♻",
+    infinity2: "∞"
+  };
+
+
+  const toggle = document.querySelector("#replacement-toggle");
+
+  function replaceBeforeCaret(textNode, start, end, replacement) {
+    const range = document.createRange();
+    range.setStart(textNode, start);
+    range.setEnd(textNode, end);
+    range.deleteContents();
+    range.insertNode(replacement);
+    range.setStartAfter(replacement);
+    range.collapse(true);
+
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  document.querySelectorAll(".editor").forEach((editor) => {
+    editor.addEventListener("input", (event) => {
+      if (!toggle.checked || event.isComposing) return;
+
+      const selection = window.getSelection();
+      if (!selection || !selection.isCollapsed) return;
+
+      const textNode = selection.anchorNode;
+      if (!textNode || textNode.nodeType !== Node.TEXT_NODE) return;
+
+      const cursor = selection.anchorOffset;
+      const beforeCaret = textNode.textContent.slice(0, cursor);
+
+      const greekMatch = beforeCaret.match(/:([a-z]+):$/i);
+      if (greekMatch) {
+        const symbol = symbols[greekMatch[1].toLowerCase()];
+        if (symbol) {
+          replaceBeforeCaret(
+            textNode,
+            cursor - greekMatch[0].length,
+            cursor,
+            document.createTextNode(symbol)
+          );
+        }
+        return;
+      }
+
+      const scriptMatch = beforeCaret.match(/([_^])\(([^()]*)\)$/);
+      if (!scriptMatch || !scriptMatch[2]) return;
+
+      const formatted = document.createElement(
+        scriptMatch[1] === "^" ? "sup" : "sub"
+      );
+      formatted.textContent = scriptMatch[2];
+
+      replaceBeforeCaret(
+        textNode,
+        cursor - scriptMatch[0].length,
+        cursor,
+        formatted
+      );
+    });
+  });
+</script>
+</html>
