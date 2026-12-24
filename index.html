@@ -55,6 +55,7 @@
 
 <label for="note">Below can be a `Note` or `Text on page`</label>
 <div id="note" class="editor" contenteditable="true" role="textbox" aria-label="Note" aria-multiline="true"></div>
+
 <script>
   const symbols = {
     // Greek lowercase
@@ -163,14 +164,12 @@
 
   const toggle = document.querySelector("#replacement-toggle");
 
-  function replaceBeforeCaret(textNode, start, end, replacement) {
+  function replaceAtCaret(textNode, start, end, replacement) {
     const range = document.createRange();
-
     range.setStart(textNode, start);
     range.setEnd(textNode, end);
     range.deleteContents();
     range.insertNode(replacement);
-
     range.setStartAfter(replacement);
     range.collapse(true);
 
@@ -179,179 +178,98 @@
     selection.addRange(range);
   }
 
-  // Find the text node immediately at the caret.
-  // This also handles some element-boundary selections.
   function getCaretTextNode(selection, editor) {
     const node = selection.anchorNode;
     const offset = selection.anchorOffset;
 
     if (!node || !editor.contains(node)) return null;
-
-    if (node.nodeType === Node.TEXT_NODE) {
-      return {
-        node,
-        offset
-      };
-    }
-
+    if (node.nodeType === Node.TEXT_NODE) return { node, offset };
     if (node.nodeType !== Node.ELEMENT_NODE) return null;
 
     const previous = node.childNodes[offset - 1];
     const next = node.childNodes[offset];
 
-    // Prefer the text node immediately before the caret.
-    if (previous?.nodeType === Node.TEXT_NODE) {
-      return {
-        node: previous,
-        offset: previous.textContent.length
-      };
-    }
-
-    // Also support a caret immediately before a text node.
-    if (next?.nodeType === Node.TEXT_NODE) {
-      return {
-        node: next,
-        offset: 0
-      };
-    }
+    if (previous?.nodeType === Node.TEXT_NODE)
+      return { node: previous, offset: previous.textContent.length };
+    if (next?.nodeType === Node.TEXT_NODE) return { node: next, offset: 0 };
 
     return null;
   }
 
   function processEditorInput(editor) {
     if (!toggle.checked) return;
-
     const selection = window.getSelection();
-
     if (!selection || !selection.isCollapsed) return;
 
     const caret = getCaretTextNode(selection, editor);
     if (!caret) return;
 
     const { node: textNode, offset: cursor } = caret;
-
     const beforeCaret = textNode.textContent.slice(0, cursor);
 
-    // Greek letters and mathematical symbols.
-    // Preserve case: Alpha = Α, alpha = α.
     const textMatch = beforeCaret.match(/:([a-z]+):$/i);
-
     if (textMatch) {
       const symbol = symbols[textMatch[1]];
-
       if (symbol !== undefined) {
-        replaceBeforeCaret(
+        replaceAtCaret(
           textNode,
           cursor - textMatch[0].length,
           cursor,
           document.createTextNode(symbol)
         );
       }
-
       return;
     }
 
-    // Subscripts and superscripts.
     const scriptMatch = beforeCaret.match(/([_^])\(([^()]*)\)$/);
-
     if (!scriptMatch || !scriptMatch[2]) return;
 
-    const formatted = document.createElement(
-      scriptMatch[1] === "^" ? "sup" : "sub"
-    );
-
+    const formatted = document.createElement(scriptMatch[1] === "^" ? "sup" : "sub");
     formatted.textContent = scriptMatch[2];
-
-    replaceBeforeCaret(
-      textNode,
-      cursor - scriptMatch[0].length,
-      cursor,
-      formatted
-    );
+    replaceAtCaret(textNode, cursor - scriptMatch[0].length, cursor, formatted);
   }
-
 
   function handleScriptArrowKeys(editor) {
     editor.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
-        return;
-      }
-
+      const direction = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+      if (!direction) return;
       const selection = window.getSelection();
-
       if (!selection || !selection.isCollapsed) return;
 
       const node = selection.anchorNode;
       if (!node) return;
-
       const script = node.nodeType === Node.ELEMENT_NODE
         ? node.closest("sub, sup")
         : node.parentElement?.closest("sub, sup");
-
       if (!script || !editor.contains(script)) return;
 
-      // Get caret position relative to the script's text content.
       const range = document.createRange();
       range.selectNodeContents(script);
       range.setEnd(node, selection.anchorOffset);
+      const position = range.toString().length;
+      const atBoundary = direction < 0
+        ? position === 0
+        : position === script.textContent.length;
+      if (!atBoundary) return;
 
-      const caretPosition = range.toString().length;
-      const scriptLength = script.textContent.length;
-
-      const atStart = caretPosition === 0;
-      const atEnd = caretPosition === scriptLength;
-
-      // Exit only when the caret reaches the corresponding boundary.
-      if (event.key === "ArrowLeft" && atStart) {
-        event.preventDefault();
-
-        const parent = script.parentNode;
-        const index = Array.prototype.indexOf.call(
-          parent.childNodes,
-          script
-        );
-
-        const newRange = document.createRange();
-        newRange.setStart(parent, index);
-        newRange.collapse(true);
-
-        selection.removeAllRanges();
-        selection.addRange(newRange);
-      }
-
-      if (event.key === "ArrowRight" && atEnd) {
-        event.preventDefault();
-
-        const parent = script.parentNode;
-        const index = Array.prototype.indexOf.call(
-          parent.childNodes,
-          script
-        );
-
-        const newRange = document.createRange();
-        newRange.setStart(parent, index + 1);
-        newRange.collapse(true);
-
-        selection.removeAllRanges();
-        selection.addRange(newRange);
-      }
+      event.preventDefault();
+      const parent = script.parentNode;
+      const index = [...parent.childNodes].indexOf(script) + (direction > 0 ? 1 : 0);
+      const caretRange = document.createRange();
+      caretRange.setStart(parent, index);
+      caretRange.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(caretRange);
     });
   }
 
-
-  // Attach handlers to every editor.
   document.querySelectorAll(".editor").forEach((editor) => {
     editor.addEventListener("input", (event) => {
       if (event.isComposing) return;
       processEditorInput(editor);
     });
-
     handleScriptArrowKeys(editor);
-
-    // Handle the final input after IME composition.
-    editor.addEventListener("compositionend", () => {
-      processEditorInput(editor);
-    });
+    editor.addEventListener("compositionend", () => processEditorInput(editor));
   });
 
 </script>
